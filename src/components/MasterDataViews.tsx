@@ -13,12 +13,17 @@ import {
   AlertTriangle,
   Power,
   RefreshCw,
+  FileSpreadsheet,
+  ArrowRightLeft,
+  Archive,
+  GraduationCap,
 } from 'lucide-react';
 import {
   ClassRoom,
   HomeroomAssignment,
   SchoolSettings,
   Student,
+  StudentStatus,
   Subject,
   Teacher,
   TeachingAssignment,
@@ -30,6 +35,7 @@ import {
   downloadAccountsPdf,
   downloadStudentTemplateXlsx,
   downloadTeacherTemplateXlsx,
+  exportStudentsXlsx,
   parseExcelFile,
 } from '../lib/exporters';
 import { useToast } from './ToastContext';
@@ -329,20 +335,42 @@ export function StudentsView({
   const { notify } = useToast();
   const [students, setStudents] = useState<Student[]>([]);
   const [filterClassId, setFilterClassId] = useState(fixedClassId || '');
+  const [statusFilter, setStatusFilter] = useState<'AKTIF' | 'ALUMNI' | 'PINDAH' | 'ALL'>('AKTIF');
   const [search, setSearch] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Student | null>(null);
+
+  // Full 15-field biodata state
   const [fullName, setFullName] = useState('');
   const [nis, setNis] = useState('');
   const [nisn, setNisn] = useState('');
   const [gender, setGender] = useState<'L' | 'P'>('L');
   const [classId, setClassId] = useState(fixedClassId || classes[0]?.id || '');
+  const [birthPlace, setBirthPlace] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [religion, setReligion] = useState('Kristen Protestan');
+  const [address, setAddress] = useState('');
+  const [fatherName, setFatherName] = useState('');
+  const [motherName, setMotherName] = useState('');
+  const [guardianName, setGuardianName] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
+  const [entryYear, setEntryYear] = useState('2025');
+  const [studentStatus, setStudentStatus] = useState<StudentStatus>('AKTIF');
+
+  // Batch transfer & archive state
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [transferClassId, setTransferClassId] = useState(classes[0]?.id || '');
+
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = async () => {
-    const q = filterClassId ? `?classId=${encodeURIComponent(filterClassId)}` : '';
+    const params = new URLSearchParams();
+    if (filterClassId) params.set('classId', filterClassId);
+    if (statusFilter !== 'ALL') params.set('status', statusFilter);
+    const q = params.toString() ? `?${params.toString()}` : '';
     const res = await apiFetch<{ students: Student[] }>(`/api/students${q}`);
     setStudents(sortByNameAlpha(res.students));
+    setSelectedIds([]);
   };
 
   useEffect(() => {
@@ -352,7 +380,7 @@ export function StudentsView({
         load();
       }
     });
-  }, [filterClassId]);
+  }, [filterClassId, statusFilter]);
 
   const openAdd = () => {
     setEditing(null);
@@ -361,6 +389,16 @@ export function StudentsView({
     setNisn('');
     setGender('L');
     setClassId(filterClassId || classes[0]?.id || '');
+    setBirthPlace('');
+    setBirthDate('');
+    setReligion('Kristen Protestan');
+    setAddress('');
+    setFatherName('');
+    setMotherName('');
+    setGuardianName('');
+    setParentPhone('');
+    setEntryYear('2025');
+    setStudentStatus('AKTIF');
     setFormOpen(true);
   };
 
@@ -371,25 +409,52 @@ export function StudentsView({
     setNisn(s.nisn);
     setGender(s.gender);
     setClassId(s.classId);
+    setBirthPlace(s.birthPlace || '');
+    setBirthDate(s.birthDate || '');
+    setReligion(s.religion || 'Kristen Protestan');
+    setAddress(s.address || '');
+    setFatherName(s.fatherName || '');
+    setMotherName(s.motherName || '');
+    setGuardianName(s.guardianName || '');
+    setParentPhone(s.parentPhone || '');
+    setEntryYear(s.entryYear || '2025');
+    setStudentStatus(s.studentStatus || (s.isActive ? 'AKTIF' : 'ALUMNI'));
     setFormOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const payload = {
+      fullName,
+      nis,
+      nisn,
+      gender,
+      classId,
+      birthPlace,
+      birthDate,
+      religion,
+      address,
+      fatherName,
+      motherName,
+      guardianName,
+      parentPhone,
+      entryYear,
+      studentStatus,
+    };
     try {
       if (editing) {
         await apiFetch(`/api/students/${editing.id}`, {
           method: 'PUT',
-          body: JSON.stringify({ fullName, nis, nisn, gender, classId }),
+          body: JSON.stringify(payload),
         });
       } else {
         await apiFetch('/api/students', {
           method: 'POST',
-          body: JSON.stringify({ fullName, nis, nisn, gender, classId }),
+          body: JSON.stringify(payload),
         });
       }
       setFormOpen(false);
-      notify('success', 'Data berhasil disimpan');
+      notify('success', 'Data murid berhasil disimpan');
       await load();
       onRefreshBootstrap();
     } catch (err: any) {
@@ -408,6 +473,35 @@ export function StudentsView({
     }
   };
 
+  const handleBatchTransfer = async (opts: { targetClassId?: string; targetStatus?: StudentStatus }) => {
+    if (selectedIds.length === 0) return;
+    try {
+      const res = await apiFetch<{ updated: number }>('/api/students/transfer', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentIds: selectedIds,
+          targetClassId: opts.targetClassId || undefined,
+          targetStatus: opts.targetStatus || undefined,
+        }),
+      });
+      notify(
+        'success',
+        `${res.updated} murid berhasil diperbarui`,
+        opts.targetStatus === 'ALUMNI'
+          ? 'Murid dipindahkan ke arsip Alumni.'
+          : opts.targetStatus === 'PINDAH'
+          ? 'Status murid diubah menjadi Pindah.'
+          : opts.targetStatus === 'AKTIF'
+          ? 'Murid diaktifkan kembali.'
+          : 'Murid berhasil dipindahkan ke kelas baru.'
+      );
+      await load();
+      onRefreshBootstrap();
+    } catch (err: any) {
+      notify('error', 'Gagal memproses mutasi murid', err.message);
+    }
+  };
+
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -420,6 +514,15 @@ export function StudentsView({
         fullName: String(r.NAMA_LENGKAP || r['Nama Murid'] || r.NAMA || ''),
         gender: String(r.JK || r['Jenis Kelamin'] || 'L'),
         className: String(r.KELAS || r.Kelas || filterClassId || ''),
+        birthPlace: String(r.TEMPAT_LAHIR || r['Tempat Lahir'] || ''),
+        birthDate: String(r.TANGGAL_LAHIR || r['Tanggal Lahir'] || ''),
+        religion: String(r.AGAMA || r.Agama || 'Kristen Protestan'),
+        address: String(r.ALAMAT || r.Alamat || ''),
+        fatherName: String(r.NAMA_AYAH || r['Nama Ayah'] || ''),
+        motherName: String(r.NAMA_IBU || r['Nama Ibu'] || ''),
+        guardianName: String(r.NAMA_WALI || r['Nama Wali'] || ''),
+        parentPhone: String(r.NO_TELP_ORTU || r['No Telp Orang Tua'] || ''),
+        entryYear: String(r.TAHUN_MASUK || r['Tahun Masuk'] || '2025'),
       }));
       const res = await apiFetch<{ added: number; errors: string[] }>('/api/students/import', {
         method: 'POST',
@@ -442,92 +545,123 @@ export function StudentsView({
       (s) =>
         s.fullName.toLowerCase().includes(search.toLowerCase()) ||
         s.nis.includes(search) ||
-        s.nisn.includes(search)
+        s.nisn.includes(search) ||
+        (s.className || '').toLowerCase().includes(search.toLowerCase())
     )
   );
+
+  const allSelected = filtered.length > 0 && selectedIds.length === filtered.length;
+  const toggleSelectAll = () => {
+    if (allSelected) setSelectedIds([]);
+    else setSelectedIds(filtered.map((s) => s.id));
+  };
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-[#0B1F3A]">Data Murid</h1>
+          <h1 className="text-xl font-bold text-[#0B1F3A]">Manajemen Data Murid</h1>
           <p className="text-xs text-slate-500">
-            Kelola daftar murid resmi per kelas. Sistem tidak mengisi data murid fiktif secara otomatis.
+            Biodata lengkap murid, impor & ekspor Excel, pemindahan antarkelas, dan arsip alumni.
           </p>
         </div>
-        {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={downloadStudentTemplateXlsx}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Template Excel
-            </button>
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Impor Excel
-            </button>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls" onChange={handleImport} className="hidden" />
-            <button
-              type="button"
-              onClick={openAdd}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#132C4E] rounded-lg cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tambah Murid
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => exportStudentsXlsx(filtered)}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            Ekspor Excel
+          </button>
+          {canEdit && (
+            <>
+              <button
+                type="button"
+                onClick={downloadStudentTemplateXlsx}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Template Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Impor Excel
+              </button>
+              <input ref={fileRef} type="file" accept=".xlsx,.xls" onChange={handleImport} className="hidden" />
+              <button
+                type="button"
+                onClick={openAdd}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#132C4E] rounded-lg cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah Murid
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {formOpen && canEdit && (
-        <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <h3 className="text-sm font-bold text-[#0B1F3A]">
-            {editing ? 'Edit Data Murid' : 'Tambah Murid Baru'}
+            {editing ? `Edit Biodata Murid — ${editing.fullName}` : 'Tambah Murid Baru'}
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <input
-              type="text"
-              placeholder="Nama lengkap murid *"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-              className="px-3 py-2 text-sm border border-slate-300 rounded-lg lg:col-span-2"
-            />
-            <input
-              type="text"
-              placeholder="NIS"
-              value={nis}
-              onChange={(e) => setNis(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
-            />
-            <input
-              type="text"
-              placeholder="NISN"
-              value={nisn}
-              onChange={(e) => setNisn(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
-            />
-            <div className="flex gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Nama Lengkap *</label>
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                required
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">NIS</label>
+              <input
+                type="text"
+                value={nis}
+                onChange={(e) => setNis(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">NISN</label>
+              <input
+                type="text"
+                value={nisn}
+                onChange={(e) => setNisn(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Jenis Kelamin</label>
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value as 'L' | 'P')}
-                className="px-2.5 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
               >
-                <option value="L">L</option>
-                <option value="P">P</option>
+                <option value="L">Laki-laki (L)</option>
+                <option value="P">Perempuan (P)</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas *</label>
               <select
                 value={classId}
                 onChange={(e) => setClassId(e.target.value)}
                 required
-                className="flex-1 px-2.5 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
               >
                 {classes.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -536,8 +670,111 @@ export function StudentsView({
                 ))}
               </select>
             </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Tempat Lahir</label>
+              <input
+                type="text"
+                placeholder="Contoh: Haruru / Amahai"
+                value={birthPlace}
+                onChange={(e) => setBirthPlace(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Tanggal Lahir</label>
+              <input
+                type="date"
+                value={birthDate}
+                onChange={(e) => setBirthDate(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Agama</label>
+              <select
+                value={religion}
+                onChange={(e) => setReligion(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="Kristen Protestan">Kristen Protestan</option>
+                <option value="Katolik">Katolik</option>
+                <option value="Islam">Islam</option>
+                <option value="Hindu">Hindu</option>
+                <option value="Buddha">Buddha</option>
+                <option value="Konghucu">Konghucu</option>
+              </select>
+            </div>
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Alamat Murid</label>
+              <input
+                type="text"
+                placeholder="Alamat tempat tinggal..."
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Tahun Masuk</label>
+              <input
+                type="text"
+                placeholder="2025"
+                value={entryYear}
+                onChange={(e) => setEntryYear(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Nama Ayah</label>
+              <input
+                type="text"
+                value={fatherName}
+                onChange={(e) => setFatherName(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Nama Ibu</label>
+              <input
+                type="text"
+                value={motherName}
+                onChange={(e) => setMotherName(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Nama Wali (Opsional)</label>
+              <input
+                type="text"
+                value={guardianName}
+                onChange={(e) => setGuardianName(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">No. Telepon Orang Tua</label>
+              <input
+                type="text"
+                placeholder="08xxxxxxxxxx"
+                value={parentPhone}
+                onChange={(e) => setParentPhone(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Status Murid</label>
+              <select
+                value={studentStatus}
+                onChange={(e) => setStudentStatus(e.target.value as StudentStatus)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="AKTIF">Aktif</option>
+                <option value="PINDAH">Pindah / Mutasi</option>
+                <option value="ALUMNI">Alumni / Lulus</option>
+              </select>
+            </div>
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setFormOpen(false)}
@@ -549,10 +786,64 @@ export function StudentsView({
               type="submit"
               className="px-4 py-1.5 text-xs font-semibold text-white bg-[#0B1F3A] rounded-lg cursor-pointer"
             >
-              Simpan Murid
+              Simpan Biodata Murid
             </button>
           </div>
         </form>
+      )}
+
+      {/* Batch Class Transfer & Alumni Archive Bar */}
+      {canEdit && selectedIds.length > 0 && (
+        <div className="bg-[#FDF9EF] border border-[#C69214]/50 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-semibold text-[#0B1F3A]">
+            <span className="font-mono text-[#966B0B]">{selectedIds.length}</span> murid dipilih untuk mutasi massal:
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={transferClassId}
+              onChange={(e) => setTransferClassId(e.target.value)}
+              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  Pindah ke {c.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => handleBatchTransfer({ targetClassId: transferClassId, targetStatus: 'AKTIF' })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#132C4E] rounded-lg cursor-pointer"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              Pindahkan Kelas
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBatchTransfer({ targetStatus: 'ALUMNI' })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B1F3A] bg-[#C69214]/25 hover:bg-[#C69214]/40 border border-[#C69214]/50 rounded-lg cursor-pointer"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              Arsipkan Alumni
+            </button>
+            {statusFilter !== 'AKTIF' && (
+              <button
+                type="button"
+                onClick={() => handleBatchTransfer({ targetStatus: 'AKTIF' })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+              >
+                Aktifkan Kembali
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="px-2.5 py-1.5 text-xs text-slate-600 border border-slate-300 bg-white rounded-lg cursor-pointer"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
       )}
 
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -571,13 +862,23 @@ export function StudentsView({
               ))}
             </select>
           )}
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white font-medium"
+          >
+            <option value="AKTIF">Status: Murid Aktif</option>
+            <option value="ALUMNI">Arsip Alumni / Lulus</option>
+            <option value="PINDAH">Status: Pindah / Mutasi</option>
+            <option value="ALL">Semua Status</option>
+          </select>
           <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama murid, NIS, atau NISN..."
+              placeholder="Cari nama murid, NIS, NISN, atau kelas..."
               className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg"
             />
           </div>
@@ -588,11 +889,11 @@ export function StudentsView({
 
         {filtered.length === 0 ? (
           <div className="p-12 text-center">
-            <p className="text-sm font-semibold text-[#0B1F3A]">Belum ada data murid terdaftar</p>
+            <p className="text-sm font-semibold text-[#0B1F3A]">Belum ada data murid pada filter ini</p>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
               {canEdit
-                ? 'Klik "Tambah Murid" untuk memasukkan murid satu per satu, atau unduh "Template Excel" lalu impor seluruh daftar murid sekaligus.'
-                : 'Administrator belum memasukkan data murid pada kelas ini.'}
+                ? 'Klik "Tambah Murid" untuk memasukkan murid baru, ubah filter status, atau impor data melalui Template Excel.'
+                : 'Belum ada data murid terdaftar pada kelas ini.'}
             </p>
           </div>
         ) : (
@@ -600,44 +901,101 @@ export function StudentsView({
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
-                  <th className="py-2.5 px-4 w-10">No</th>
-                  <th className="py-2.5 px-4">NIS</th>
-                  <th className="py-2.5 px-4">NISN</th>
-                  <th className="py-2.5 px-4">Nama Lengkap Murid</th>
-                  <th className="py-2.5 px-4 text-center">JK</th>
-                  <th className="py-2.5 px-4">Kelas</th>
-                  {canEdit && <th className="py-2.5 px-4 text-right">Aksi</th>}
+                  {canEdit && (
+                    <th className="py-2.5 px-3 w-8 text-center">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={toggleSelectAll}
+                        className="w-3.5 h-3.5 accent-[#0B1F3A] cursor-pointer"
+                        aria-label="Pilih semua murid"
+                      />
+                    </th>
+                  )}
+                  <th className="py-2.5 px-3 w-10">No</th>
+                  <th className="py-2.5 px-3">NIS / NISN</th>
+                  <th className="py-2.5 px-3">Nama Lengkap Murid</th>
+                  <th className="py-2.5 px-3 text-center">JK</th>
+                  <th className="py-2.5 px-3">Kelas</th>
+                  <th className="py-2.5 px-3">TTL & Agama</th>
+                  <th className="py-2.5 px-3">Orang Tua / Telp</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  {canEdit && <th className="py-2.5 px-3 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((s, idx) => (
-                  <tr key={s.id} className="border-b border-slate-100 hover:bg-slate-50">
-                    <td className="py-2.5 px-4 font-mono text-slate-500">{idx + 1}</td>
-                    <td className="py-2.5 px-4 font-mono text-slate-700">{s.nis || '—'}</td>
-                    <td className="py-2.5 px-4 font-mono text-slate-700">{s.nisn || '—'}</td>
-                    <td className="py-2.5 px-4 font-semibold text-slate-900">{s.fullName}</td>
-                    <td className="py-2.5 px-4 text-center font-mono">{s.gender}</td>
-                    <td className="py-2.5 px-4 font-semibold text-[#0B1F3A]">{s.className}</td>
-                    {canEdit && (
-                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(s)}
-                          className="p-1.5 text-slate-500 hover:text-[#0B1F3A] cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(s)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                {filtered.map((s, idx) => {
+                  const st = s.studentStatus || (s.isActive ? 'AKTIF' : 'ALUMNI');
+                  return (
+                    <tr key={s.id} className="border-b border-slate-100 hover:bg-slate-50">
+                      {canEdit && (
+                        <td className="py-2.5 px-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(s.id)}
+                            onChange={() => toggleSelectOne(s.id)}
+                            className="w-3.5 h-3.5 accent-[#0B1F3A] cursor-pointer"
+                          />
+                        </td>
+                      )}
+                      <td className="py-2.5 px-3 font-mono text-slate-500">{idx + 1}</td>
+                      <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">
+                        <div>{s.nis || '—'}</div>
+                        <div className="text-[10px] text-slate-400">{s.nisn || '—'}</div>
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-slate-900">{s.fullName}</div>
+                        {s.address && <div className="text-[10px] text-slate-500 truncate max-w-[200px]">{s.address}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono">{s.gender}</td>
+                      <td className="py-2.5 px-3 font-semibold text-[#0B1F3A] whitespace-nowrap">
+                        {s.className}
+                        {s.entryYear && <div className="text-[10px] font-normal text-slate-400">Angk. {s.entryYear}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        <div>{[s.birthPlace, s.birthDate].filter(Boolean).join(', ') || '—'}</div>
+                        <div className="text-[10px] text-slate-400">{s.religion || '—'}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        <div>{s.fatherName || s.motherName || s.guardianName || '—'}</div>
+                        {s.parentPhone && <div className="text-[10px] font-mono text-slate-400">{s.parentPhone}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            st === 'AKTIF'
+                              ? 'text-emerald-700'
+                              : st === 'ALUMNI'
+                              ? 'text-[#966B0B]'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {st}
+                        </span>
+                      </td>
+                      {canEdit && (
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(s)}
+                            className="p-1.5 text-slate-500 hover:text-[#0B1F3A] cursor-pointer"
+                            title="Edit Biodata Murid"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(s)}
+                            className="p-1.5 text-slate-500 hover:text-red-600 cursor-pointer"
+                            title="Hapus Murid"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1270,6 +1628,9 @@ export function AccountsView({ school }: { school: SchoolSettings }) {
     load();
   }, []);
 
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'STAFF' | 'MURID'>('ALL');
+  const [accountSearch, setAccountSearch] = useState('');
+
   const handleAutoGenerate = async () => {
     try {
       const res = await apiFetch<{ generated: any[] }>('/api/users/auto-generate', {
@@ -1288,6 +1649,27 @@ export function AccountsView({ school }: { school: SchoolSettings }) {
       await load();
     } catch (err: any) {
       notify('error', 'Gagal membuat akun otomatis', err.message);
+    }
+  };
+
+  const handleGenerateStudentAccounts = async () => {
+    try {
+      const res = await apiFetch<{ generated: any[] }>('/api/users/generate-students', {
+        method: 'POST',
+      });
+      if (res.generated.length === 0) {
+        notify('info', 'Semua murid aktif sudah memiliki akun portal E-Rapor');
+        return;
+      }
+      setGeneratedCreds(res.generated);
+      notify(
+        'success',
+        `${res.generated.length} akun portal murid otomatis dibuat`,
+        'Cetak daftar kredensial PDF sekarang agar dapat dibagikan kepada murid.'
+      );
+      await load();
+    } catch (err: any) {
+      notify('error', 'Gagal membuat akun murid otomatis', err.message);
     }
   };
 
@@ -1397,7 +1779,15 @@ export function AccountsView({ school }: { school: SchoolSettings }) {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#C69214] hover:bg-[#B4820E] text-[#071426] rounded-lg cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
-            Buat Akun Guru Otomatis
+            Buat Akun Guru
+          </button>
+          <button
+            type="button"
+            onClick={handleGenerateStudentAccounts}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            Buat Akun Murid Otomatis
           </button>
           <button
             type="button"
@@ -1405,7 +1795,7 @@ export function AccountsView({ school }: { school: SchoolSettings }) {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0B1F3A] bg-[#FBF3DF] hover:bg-[#F3E2B6] border border-[#C69214]/40 rounded-lg cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Acak Ulang Sandi Guru
+            Acak Sandi Guru
           </button>
           <button
             type="button"
@@ -1551,6 +1941,40 @@ export function AccountsView({ school }: { school: SchoolSettings }) {
       )}
 
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="p-3.5 border-b border-slate-100 flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+            {(
+              [
+                { k: 'ALL', l: `Semua (${users.length})` },
+                { k: 'STAFF', l: `Guru & Staf (${users.filter((u) => u.role !== 'murid').length})` },
+                { k: 'MURID', l: `Murid (${users.filter((u) => u.role === 'murid').length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.k}
+                type="button"
+                onClick={() => setRoleFilter(tab.k)}
+                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  roleFilter === tab.k
+                    ? 'bg-[#0B1F3A] text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.l}
+              </button>
+            ))}
+          </div>
+          <div className="relative flex-1 min-w-[180px] max-w-xs ml-auto">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={accountSearch}
+              onChange={(e) => setAccountSearch(e.target.value)}
+              placeholder="Cari nama atau username..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+            />
+          </div>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
@@ -1564,7 +1988,20 @@ export function AccountsView({ school }: { school: SchoolSettings }) {
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => (
+              {users
+                .filter((u) => {
+                  if (roleFilter === 'STAFF' && u.role === 'murid') return false;
+                  if (roleFilter === 'MURID' && u.role !== 'murid') return false;
+                  if (accountSearch.trim()) {
+                    const q = accountSearch.toLowerCase();
+                    return (
+                      u.fullName.toLowerCase().includes(q) ||
+                      u.username.toLowerCase().includes(q)
+                    );
+                  }
+                  return true;
+                })
+                .map((u) => (
                 <tr key={u.id} className="border-b border-slate-100 hover:bg-slate-50">
                   <td className="py-2.5 px-4 font-semibold text-[#0B1F3A]">{u.fullName}</td>
                   <td className="py-2.5 px-4 font-mono">{u.username}</td>

@@ -85,8 +85,9 @@ export function initDatabase(): Database.Database {
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       full_name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('admin', 'kepala_sekolah', 'guru', 'wali_kelas')),
+      role TEXT NOT NULL CHECK(role IN ('admin', 'kepala_sekolah', 'guru', 'wali_kelas', 'murid')),
       teacher_id TEXT REFERENCES teachers(id) ON DELETE SET NULL,
+      student_id TEXT REFERENCES students(id) ON DELETE SET NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
       must_change_password INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
@@ -340,12 +341,119 @@ export function initDatabase(): Database.Database {
       status TEXT NOT NULL CHECK(status IN ('H', 'S', 'I', 'A')),
       UNIQUE(journal_id, student_id)
     );
+
+    CREATE TABLE IF NOT EXISTS student_extracurriculars (
+      id TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+      semester_id TEXT NOT NULL REFERENCES semesters(id) ON DELETE CASCADE,
+      academic_year_id TEXT NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+      activity_name TEXT NOT NULL,
+      coach_name TEXT NOT NULL DEFAULT '',
+      grade TEXT NOT NULL DEFAULT 'Baik',
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS student_achievements (
+      id TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+      semester_id TEXT NOT NULL REFERENCES semesters(id) ON DELETE CASCADE,
+      academic_year_id TEXT NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+      category TEXT NOT NULL DEFAULT 'AKADEMIK' CHECK(category IN ('AKADEMIK', 'NON_AKADEMIK')),
+      title TEXT NOT NULL,
+      level TEXT NOT NULL DEFAULT 'Sekolah',
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `);
 
+  runSchemaMigrations(db);
   seedOfficialDataIfEmpty(db);
   seedOfficialStudentsIfMissing(db);
   seedInitialSchedulesIfEmpty(db);
   return db;
+}
+
+function runSchemaMigrations(db: Database.Database) {
+  const hasColumn = (table: string, col: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    return cols.some((c) => c.name === col);
+  };
+
+  // 1. Upgrade users table to support 'murid' role & student_id without losing existing records
+  const usersMeta = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'`)
+    .get() as { sql: string } | undefined;
+
+  if (usersMeta && (!usersMeta.sql.includes("'murid'") || !hasColumn('users', 'student_id'))) {
+    db.pragma('foreign_keys = OFF');
+    const migrateUsers = db.transaction(() => {
+      const hasStudentCol = hasColumn('users', 'student_id');
+      db.exec(`
+        CREATE TABLE users_new (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          full_name TEXT NOT NULL,
+          role TEXT NOT NULL CHECK(role IN ('admin', 'kepala_sekolah', 'guru', 'wali_kelas', 'murid')),
+          teacher_id TEXT REFERENCES teachers(id) ON DELETE SET NULL,
+          student_id TEXT REFERENCES students(id) ON DELETE SET NULL,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          must_change_password INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          last_login_at TEXT
+        );
+      `);
+      if (hasStudentCol) {
+        db.exec(`
+          INSERT INTO users_new (id, username, password_hash, full_name, role, teacher_id, student_id, is_active, must_change_password, created_at, last_login_at)
+          SELECT id, username, password_hash, full_name, role, teacher_id, student_id, is_active, must_change_password, created_at, last_login_at FROM users;
+        `);
+      } else {
+        db.exec(`
+          INSERT INTO users_new (id, username, password_hash, full_name, role, teacher_id, student_id, is_active, must_change_password, created_at, last_login_at)
+          SELECT id, username, password_hash, full_name, role, teacher_id, NULL, is_active, must_change_password, created_at, last_login_at FROM users;
+        `);
+      }
+      db.exec(`DROP TABLE users; ALTER TABLE users_new RENAME TO users;`);
+    });
+    migrateUsers();
+    db.pragma('foreign_keys = ON');
+  }
+
+  // 2. Extend students with complete E-Rapor biodata fields
+  const studentAdditions: Array<[string, string]> = [
+    ['birth_place', "TEXT NOT NULL DEFAULT ''"],
+    ['birth_date', "TEXT NOT NULL DEFAULT ''"],
+    ['religion', "TEXT NOT NULL DEFAULT 'Kristen Protestan'"],
+    ['address', "TEXT NOT NULL DEFAULT ''"],
+    ['father_name', "TEXT NOT NULL DEFAULT ''"],
+    ['mother_name', "TEXT NOT NULL DEFAULT ''"],
+    ['guardian_name', "TEXT NOT NULL DEFAULT ''"],
+    ['parent_phone', "TEXT NOT NULL DEFAULT ''"],
+    ['entry_year', "TEXT NOT NULL DEFAULT '2025'"],
+    ['student_status', "TEXT NOT NULL DEFAULT 'AKTIF'"],
+  ];
+  for (const [col, def] of studentAdditions) {
+    if (!hasColumn('students', col)) {
+      db.exec(`ALTER TABLE students ADD COLUMN ${col} ${def}`);
+    }
+  }
+
+  // 3. Extend homeroom_notes with promotion decision & principal approval fields
+  const noteAdditions: Array<[string, string]> = [
+    ['promotion_decision', "TEXT NOT NULL DEFAULT ''"],
+    ['principal_approved', 'INTEGER NOT NULL DEFAULT 0'],
+    ['principal_approved_at', 'TEXT'],
+    ['principal_approved_by', 'TEXT'],
+  ];
+  for (const [col, def] of noteAdditions) {
+    if (!hasColumn('homeroom_notes', col)) {
+      db.exec(`ALTER TABLE homeroom_notes ADD COLUMN ${col} ${def}`);
+    }
+  }
 }
 
 function seedOfficialDataIfEmpty(db: Database.Database) {

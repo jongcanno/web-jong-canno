@@ -84,6 +84,7 @@ import { ScheduleJournalPortal } from './components/ScheduleJournalPortal';
 import { JournalMonitoringView } from './components/JournalMonitoringView';
 import { FirebaseProvider } from './components/FirebaseContext';
 import { FirebaseCloudView } from './components/FirebaseCloudView';
+import { StudentPortalView } from './components/StudentPortalView';
 
 interface BootstrapData {
   user: AuthUser;
@@ -280,6 +281,13 @@ function SiakadApp() {
       ];
     }
 
+    if (activePersona === 'murid') {
+      return [
+        { key: 'dashboard', label: 'E-Rapor Saya', icon: <FileText className="w-4 h-4" /> },
+        { key: 'profile', label: 'Profil & Keamanan', icon: <UserCircle className="w-4 h-4" /> },
+      ];
+    }
+
     // Guru Mata Pelajaran (Section 12)
     return [
       { key: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -357,6 +365,16 @@ function SiakadApp() {
   const renderContent = () => {
     switch (activeMenu) {
       case 'dashboard':
+        if (activePersona === 'murid') {
+          return (
+            <StudentPortalView
+              user={user}
+              school={settings}
+              academicYears={academicYears}
+              semesters={semesters}
+            />
+          );
+        }
         return (
           <DashboardsView
             user={user}

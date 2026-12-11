@@ -152,10 +152,87 @@ export async function parseExcelFile(file: File): Promise<Record<string, any>[]>
 export async function downloadStudentTemplateXlsx() {
   const wb = new ExcelJS.Workbook();
   addStyledSheetFromAoa(wb, 'TEMPLATE_MURID', [
-    ['NIS', 'NISN', 'NAMA_LENGKAP', 'JK', 'KELAS'],
-    ['2025001', '0091234567', 'Contoh: Nama Murid', 'L', 'X-1'],
+    [
+      'NIS',
+      'NISN',
+      'NAMA_LENGKAP',
+      'JK',
+      'KELAS',
+      'TEMPAT_LAHIR',
+      'TANGGAL_LAHIR',
+      'AGAMA',
+      'ALAMAT',
+      'NAMA_AYAH',
+      'NAMA_IBU',
+      'NAMA_WALI',
+      'TELEPON_ORTU',
+      'TAHUN_MASUK',
+    ],
+    [
+      '2025001',
+      '0091234567',
+      'Contoh: Nama Murid',
+      'L',
+      'X-1',
+      'Amahai',
+      '2009-05-14',
+      'Kristen Protestan',
+      'Haruru, Amahai',
+      'Nama Ayah',
+      'Nama Ibu',
+      '',
+      '081234567890',
+      '2025',
+    ],
   ]);
   await triggerWorkbookDownload(wb, 'Template_Impor_Murid_SMAS_Kristen_Amahai.xlsx');
+}
+
+export async function exportStudentsXlsx(students: any[]) {
+  const wb = new ExcelJS.Workbook();
+  const aoa: Array<Array<string | number>> = [
+    [
+      'NO',
+      'NIS',
+      'NISN',
+      'NAMA_LENGKAP',
+      'JK',
+      'KELAS',
+      'TEMPAT_LAHIR',
+      'TANGGAL_LAHIR',
+      'AGAMA',
+      'ALAMAT',
+      'NAMA_AYAH',
+      'NAMA_IBU',
+      'NAMA_WALI',
+      'TELEPON_ORTU',
+      'TAHUN_MASUK',
+      'STATUS',
+    ],
+    ...students.map((s, idx) => [
+      idx + 1,
+      s.nis || '',
+      s.nisn || '',
+      s.fullName || '',
+      s.gender || 'L',
+      s.className || '',
+      s.birthPlace || '',
+      s.birthDate || '',
+      s.religion || '',
+      s.address || '',
+      s.fatherName || '',
+      s.motherName || '',
+      s.guardianName || '',
+      s.parentPhone || '',
+      s.entryYear || '',
+      s.studentStatus || (s.isActive ? 'AKTIF' : 'ALUMNI'),
+    ]),
+  ];
+  addStyledSheetFromAoa(wb, 'DATA_MURID', aoa);
+  await triggerWorkbookDownload(
+    wb,
+    `Data_Murid_SMAS_Kristen_Amahai_${new Date().toISOString().slice(0, 10)}.xlsx`
+  );
 }
 
 export async function downloadTeacherTemplateXlsx() {
@@ -679,6 +756,8 @@ function drawKopSuratSync(
   doc.line(14, 31.2, pageWidth - 14, 31.2);
 }
 
+const F4_FORMAT: [number, number] = [215, 330];
+
 function renderRaporOnDoc(
   doc: jsPDF,
   rapor: any,
@@ -686,18 +765,20 @@ function renderRaporOnDoc(
   batchIndex?: number,
   batchTotal?: number
 ) {
+  const pageWidth = 215;
+  const pageHeight = 330;
   const school: SchoolSettings = rapor.school;
-  drawKopSuratSync(doc, school, 210, logoData);
+  drawKopSuratSync(doc, school, pageWidth, logoData);
 
   doc.setTextColor(...NAVY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.5);
-  doc.text('LAPORAN HASIL BELAJAR (RAPOR MURID)', 105, 38, { align: 'center' });
+  doc.text('LAPORAN HASIL BELAJAR (RAPOR MURID)', pageWidth / 2, 38, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.8);
   const leftX = 14;
-  const rightX = 115;
+  const rightX = 118;
   doc.text(`Nama Murid`, leftX, 46);
   doc.text(`: ${rapor.student.fullName}`, leftX + 28, 46);
   doc.text(`NIS / NISN`, leftX, 51);
@@ -712,9 +793,10 @@ function renderRaporOnDoc(
   doc.text(`Tahun Pelajaran`, rightX, 56);
   doc.text(`: ${rapor.academicYear.name}`, rightX + 30, 56);
 
+  // A. Tabel Hasil Belajar & Capaian Pembelajaran
   autoTable(doc, {
     startY: 62,
-    head: [['No', 'Mata Pelajaran', 'KKTP', 'Nilai Akhir', 'Predikat', 'Capaian Kompetensi']],
+    head: [['No', 'Mata Pelajaran', 'KKTP', 'Nilai Akhir', 'Predikat', 'Deskripsi Capaian Pembelajaran']],
     body: rapor.subjects.map((s: any, idx: number) => [
       idx + 1,
       s.subjectName,
@@ -724,52 +806,141 @@ function renderRaporOnDoc(
       s.isApproved
         ? s.description
         : s.draftDescription
-          ? `${s.draftDescription} (Menunggu Persetujuan Guru)`
+          ? `${s.draftDescription} (Draft)`
           : 'Data capaian pembelajaran belum lengkap.',
     ]),
-    styles: { fontSize: 8, cellPadding: 2.5, valign: 'top' },
+    styles: { fontSize: 7.9, cellPadding: 2.3, valign: 'top', overflow: 'linebreak' },
+    rowPageBreak: 'avoid',
     columnStyles: {
       0: { cellWidth: 9, halign: 'center' },
       1: { cellWidth: 42 },
       2: { cellWidth: 13, halign: 'center' },
       3: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
-      4: { cellWidth: 22, halign: 'center' },
-      5: { cellWidth: 78 },
+      4: { cellWidth: 23, halign: 'center' },
+      5: { cellWidth: 82 },
     },
     headStyles: { fillColor: NAVY, textColor: [255, 255, 255] },
     alternateRowStyles: { fillColor: [248, 250, 252] },
+    margin: { left: 14, right: 14, bottom: 16 },
   });
 
-  let y = ((doc as any).lastAutoTable?.finalY || 180) + 8;
-  if (y > 225) {
-    doc.addPage();
-    y = 20;
+  let y = ((doc as any).lastAutoTable?.finalY || 185) + 6;
+
+  // B. Kegiatan Ekstrakurikuler
+  const extras = Array.isArray(rapor.extracurriculars) ? rapor.extracurriculars : [];
+  if (y > pageHeight - 60) {
+    doc.addPage(F4_FORMAT, 'portrait');
+    y = 18;
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(...NAVY);
+  doc.text('Kegiatan Ekstrakurikuler', 14, y);
+  autoTable(doc, {
+    startY: y + 2,
+    head: [['No', 'Kegiatan Ekstrakurikuler', 'Pembina', 'Predikat', 'Keterangan']],
+    body:
+      extras.length > 0
+        ? extras.map((e: any, idx: number) => [
+            idx + 1,
+            e.activityName,
+            e.coachName || '—',
+            e.grade || 'Baik',
+            e.description || '—',
+          ])
+        : [['—', 'Belum ada kegiatan ekstrakurikuler tercatat', '—', '—', '—']],
+    styles: { fontSize: 7.8, cellPadding: 2, valign: 'top' },
+    rowPageBreak: 'avoid',
+    columnStyles: {
+      0: { cellWidth: 9, halign: 'center' },
+      1: { cellWidth: 46 },
+      2: { cellWidth: 36 },
+      3: { cellWidth: 22, halign: 'center' },
+      4: { cellWidth: 74 },
+    },
+    headStyles: { fillColor: NAVY, textColor: [255, 255, 255] },
+    margin: { left: 14, right: 14, bottom: 16 },
+  });
+
+  y = ((doc as any).lastAutoTable?.finalY || y + 18) + 6;
+
+  // C. Prestasi Murid
+  const achievements = Array.isArray(rapor.achievements) ? rapor.achievements : [];
+  if (achievements.length > 0) {
+    if (y > pageHeight - 55) {
+      doc.addPage(F4_FORMAT, 'portrait');
+      y = 18;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(...NAVY);
+    doc.text('Prestasi Murid', 14, y);
+    autoTable(doc, {
+      startY: y + 2,
+      head: [['No', 'Jenis', 'Nama Prestasi', 'Tingkat', 'Keterangan']],
+      body: achievements.map((a: any, idx: number) => [
+        idx + 1,
+        a.category === 'AKADEMIK' ? 'Akademik' : 'Non-Akademik',
+        a.title,
+        a.level || 'Sekolah',
+        a.description || '—',
+      ]),
+      styles: { fontSize: 7.8, cellPadding: 2, valign: 'top' },
+      rowPageBreak: 'avoid',
+      columnStyles: {
+        0: { cellWidth: 9, halign: 'center' },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 58 },
+        3: { cellWidth: 28 },
+        4: { cellWidth: 64 },
+      },
+      headStyles: { fillColor: NAVY, textColor: [255, 255, 255] },
+      margin: { left: 14, right: 14, bottom: 16 },
+    });
+    y = ((doc as any).lastAutoTable?.finalY || y + 18) + 6;
   }
 
-  // Attendance & Homeroom Note
-  doc.setDrawColor(203, 213, 225);
-  doc.rect(14, y, 182, 22);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(...NAVY);
-  doc.text('Catatan Wali Kelas:', 17, y + 5.5);
-  doc.setFont('helvetica', 'normal');
-  const noteLines = doc.splitTextToSize(
-    rapor.homeroomNote?.note || 'Terus pertahankan semangat belajar dan kedisiplinan di sekolah.',
-    174
-  );
-  doc.text(noteLines.slice(0, 2), 17, y + 11);
-  doc.setFontSize(8);
-  doc.text(
-    `Ketidakhadiran — Sakit: ${rapor.homeroomNote?.attendanceSick || 0} hari · Izin: ${rapor.homeroomNote?.attendancePermit || 0} hari · Tanpa Keterangan: ${rapor.homeroomNote?.attendanceAbsent || 0} hari`,
-    17,
-    y + 19.5
-  );
+  // D. Ketidakhadiran & Catatan Wali Kelas
+  if (y > pageHeight - 75) {
+    doc.addPage(F4_FORMAT, 'portrait');
+    y = 18;
+  }
+  autoTable(doc, {
+    startY: y,
+    head: [['Ketidakhadiran', 'Jumlah Hari', 'Catatan Wali Kelas & Keputusan']],
+    body: [
+      [
+        'Sakit',
+        `${rapor.homeroomNote?.attendanceSick || 0} hari`,
+        {
+          content: [
+            rapor.homeroomNote?.note ||
+              'Terus pertahankan semangat belajar dan kedisiplinan di sekolah.',
+            rapor.homeroomNote?.promotionDecision
+              ? `\nKeputusan: ${rapor.homeroomNote.promotionDecision}`
+              : '',
+          ].join(''),
+          rowSpan: 3,
+        },
+      ],
+      ['Izin', `${rapor.homeroomNote?.attendancePermit || 0} hari`],
+      ['Tanpa Keterangan', `${rapor.homeroomNote?.attendanceAbsent || 0} hari`],
+    ],
+    styles: { fontSize: 8, cellPadding: 2.2, valign: 'top' },
+    rowPageBreak: 'avoid',
+    columnStyles: {
+      0: { cellWidth: 38 },
+      1: { cellWidth: 24, halign: 'center' },
+      2: { cellWidth: 125 },
+    },
+    headStyles: { fillColor: NAVY, textColor: [255, 255, 255] },
+    margin: { left: 14, right: 14, bottom: 16 },
+  });
 
-  y += 28;
-  if (y > 258) {
-    doc.addPage();
-    y = 24;
+  y = ((doc as any).lastAutoTable?.finalY || y + 24) + 9;
+  if (y > pageHeight - 42) {
+    doc.addPage(F4_FORMAT, 'portrait');
+    y = 22;
   }
 
   doc.setFontSize(8.8);
@@ -777,6 +948,14 @@ function renderRaporOnDoc(
   doc.setFont('helvetica', 'normal');
   doc.text('Mengetahui,', 20, y);
   doc.text('Kepala Sekolah,', 20, y + 5);
+  if (rapor.summary?.principalApproved) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.5);
+    doc.setTextColor(21, 128, 61);
+    doc.text('[Disahkan secara digital melalui E-Rapor]', 20, y + 14);
+    doc.setTextColor(...NAVY);
+    doc.setFontSize(8.8);
+  }
   doc.setFont('helvetica', 'bold');
   doc.text(school.principalName, 20, y + 23);
   if (school.principalNip) {
@@ -785,29 +964,29 @@ function renderRaporOnDoc(
   }
 
   doc.setFont('helvetica', 'normal');
-  doc.text(`${school.documentCity || 'Haruru'}, ${school.reportDate || ''}`, 132, y);
-  doc.text(`Wali Kelas ${rapor.classRoom.name},`, 132, y + 5);
+  doc.text(`${school.documentCity || 'Haruru'}, ${school.reportDate || ''}`, 134, y);
+  doc.text(`Wali Kelas ${rapor.classRoom.name},`, 134, y + 5);
   doc.setFont('helvetica', 'bold');
-  doc.text(rapor.classRoom.homeroomTeacherName || '_________________________', 132, y + 23);
+  doc.text(rapor.classRoom.homeroomTeacherName || '_________________________', 134, y + 23);
 
   if (batchIndex !== undefined && batchTotal !== undefined) {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(7.5);
     doc.setTextColor(...SLATE);
     doc.text(
-      `Rapor Kelas ${rapor.classRoom.name} · Murid ${batchIndex + 1} dari ${batchTotal} — ${rapor.student.fullName}`,
-      105,
-      291,
+      `E-Rapor F4 Kelas ${rapor.classRoom.name} · Murid ${batchIndex + 1} dari ${batchTotal} — ${rapor.student.fullName}`,
+      pageWidth / 2,
+      pageHeight - 8,
       { align: 'center' }
     );
   }
 }
 
 export async function downloadRaporPdf(rapor: any) {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: F4_FORMAT });
   const logoData = await loadImageAsDataUrl(rapor.school?.logoUrl || '');
   renderRaporOnDoc(doc, rapor, logoData);
-  doc.save(`Rapor_${rapor.student.fullName.replace(/\s+/g, '_')}_${rapor.classRoom.name}.pdf`);
+  doc.save(`Rapor_F4_${rapor.student.fullName.replace(/\s+/g, '_')}_${rapor.classRoom.name}.pdf`);
 }
 
 export async function downloadCombinedClassRaporPdf(
@@ -817,16 +996,16 @@ export async function downloadCombinedClassRaporPdf(
   yearName: string
 ) {
   if (!rapors || rapors.length === 0) return;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: F4_FORMAT });
   const logoData = await loadImageAsDataUrl(rapors[0]?.school?.logoUrl || '');
 
   rapors.forEach((rapor, idx) => {
-    if (idx > 0) doc.addPage();
+    if (idx > 0) doc.addPage(F4_FORMAT, 'portrait');
     renderRaporOnDoc(doc, rapor, logoData, idx, rapors.length);
   });
 
   doc.save(
-    `Rapor_Gabungan_Kelas_${className}_${semesterName}_${yearName.replace('/', '-')}.pdf`
+    `Rapor_F4_Gabungan_Kelas_${className}_${semesterName}_${yearName.replace('/', '-')}.pdf`
   );
 }
 

@@ -151,25 +151,101 @@ export function RaporPreviewModal({
                 </table>
               </div>
 
-              {/* Approval notice */}
-              <div className="flex items-center gap-2 text-xs">
-                {rapor.summary.allDescriptionsApproved ? (
+              {/* Approval & Pre-issuance Validation Notice */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                {rapor.summary.allGradesComplete && rapor.summary.allDescriptionsApproved ? (
                   <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
-                    <CheckCircle2 className="w-4 h-4" /> Seluruh deskripsi mata pelajaran telah disetujui guru.
+                    <CheckCircle2 className="w-4 h-4" /> Seluruh nilai dan deskripsi mata pelajaran lengkap dan siap diterbitkan.
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium">
-                    <AlertTriangle className="w-4 h-4" /> Sebagian deskripsi masih berstatus draft atau belum lengkap.
+                    <AlertTriangle className="w-4 h-4" /> Validasi Pra-Terbit: sebagian nilai atau deskripsi masih draft / belum lengkap.
+                  </span>
+                )}
+                {rapor.summary.principalApproved && (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-800 font-semibold">
+                    <CheckCircle2 className="w-4 h-4" /> Disahkan oleh {rapor.summary.principalApprovedBy || 'Kepala Sekolah'}
                   </span>
                 )}
               </div>
 
-              {/* Homeroom Note & Signatures */}
+              {/* Extracurriculars Table */}
+              <div className="space-y-1.5">
+                <p className="text-xs font-bold text-[#0B1F3A]">Kegiatan Ekstrakurikuler</p>
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-100 text-[#0B1F3A]">
+                      <th className="border border-slate-300 px-2 py-1.5 w-10 text-center">No</th>
+                      <th className="border border-slate-300 px-3 py-1.5 text-left">Kegiatan</th>
+                      <th className="border border-slate-300 px-3 py-1.5 text-left">Pembina</th>
+                      <th className="border border-slate-300 px-2 py-1.5 w-24 text-center">Predikat</th>
+                      <th className="border border-slate-300 px-3 py-1.5 text-left">Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rapor.extracurriculars && rapor.extracurriculars.length > 0 ? (
+                      rapor.extracurriculars.map((e: any, i: number) => (
+                        <tr key={e.id}>
+                          <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">{i + 1}</td>
+                          <td className="border border-slate-300 px-3 py-1.5 font-medium">{e.activityName}</td>
+                          <td className="border border-slate-300 px-3 py-1.5">{e.coachName || '—'}</td>
+                          <td className="border border-slate-300 px-2 py-1.5 text-center font-semibold">{e.grade}</td>
+                          <td className="border border-slate-300 px-3 py-1.5">{e.description || '—'}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="border border-slate-300 px-3 py-2 text-center text-slate-400 italic">
+                          Belum ada kegiatan ekstrakurikuler tercatat.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Achievements Table */}
+              {rapor.achievements && rapor.achievements.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-[#0B1F3A]">Prestasi Murid</p>
+                  <table className="w-full text-xs border-collapse border border-slate-300">
+                    <thead>
+                      <tr className="bg-slate-100 text-[#0B1F3A]">
+                        <th className="border border-slate-300 px-2 py-1.5 w-10 text-center">No</th>
+                        <th className="border border-slate-300 px-3 py-1.5 text-left">Jenis</th>
+                        <th className="border border-slate-300 px-3 py-1.5 text-left">Nama Prestasi</th>
+                        <th className="border border-slate-300 px-3 py-1.5 text-left">Tingkat</th>
+                        <th className="border border-slate-300 px-3 py-1.5 text-left">Keterangan</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rapor.achievements.map((a: any, i: number) => (
+                        <tr key={a.id}>
+                          <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">{i + 1}</td>
+                          <td className="border border-slate-300 px-3 py-1.5">
+                            {a.category === 'AKADEMIK' ? 'Akademik' : 'Non-Akademik'}
+                          </td>
+                          <td className="border border-slate-300 px-3 py-1.5 font-medium">{a.title}</td>
+                          <td className="border border-slate-300 px-3 py-1.5">{a.level}</td>
+                          <td className="border border-slate-300 px-3 py-1.5">{a.description || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Homeroom Note, Promotion Decision & Attendance */}
               <div className="p-4 border border-slate-300 rounded-lg text-xs space-y-2">
                 <p className="font-semibold text-[#0B1F3A]">Catatan Wali Kelas:</p>
                 <p className="text-slate-700">
                   {rapor.homeroomNote?.note || 'Belum ada catatan khusus dari wali kelas.'}
                 </p>
+                {rapor.homeroomNote?.promotionDecision && (
+                  <p className="text-slate-800 pt-1">
+                    <strong>Keputusan:</strong> {rapor.homeroomNote.promotionDecision}
+                  </p>
+                )}
                 <p className="text-slate-500 pt-1">
                   Ketidakhadiran: Sakit {rapor.homeroomNote?.attendanceSick || 0} hari · Izin{' '}
                   {rapor.homeroomNote?.attendancePermit || 0} hari · Tanpa Keterangan{' '}
@@ -181,7 +257,13 @@ export function RaporPreviewModal({
                 <div>
                   <p>Mengetahui,</p>
                   <p>Kepala Sekolah,</p>
-                  <div className="h-16" />
+                  <div className="h-16 flex items-center">
+                    {rapor.summary.principalApproved && (
+                      <span className="text-[11px] italic text-emerald-700">
+                        [Disahkan secara digital melalui E-Rapor]
+                      </span>
+                    )}
+                  </div>
                   <p className="font-bold underline">{rapor.school.principalName}</p>
                   {rapor.school.principalNip && <p>NIP. {rapor.school.principalNip}</p>}
                 </div>

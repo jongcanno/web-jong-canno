@@ -2284,6 +2284,7 @@ app.put('/api/teachers/:id', requireAuth, requireRoles('admin'), (req: AuthedReq
 
 app.get('/api/students', requireAuth, (req: AuthedRequest, res) => {
   const classId = req.query.classId ? String(req.query.classId) : null;
+  const statusFilter = req.query.status ? String(req.query.status).toUpperCase() : '';
   const settings = getSchoolSettings(db);
 
   let sql = `SELECT s.*, c.name AS class_name
@@ -2295,6 +2296,10 @@ app.get('/api/students', requireAuth, (req: AuthedRequest, res) => {
   if (classId) {
     sql += ` AND s.class_id = ?`;
     params.push(classId);
+  }
+  if (statusFilter && ['AKTIF', 'PINDAH', 'ALUMNI'].includes(statusFilter)) {
+    sql += ` AND COALESCE(s.student_status, 'AKTIF') = ?`;
+    params.push(statusFilter);
   }
 
   // Scope teacher/wali_kelas strictly to classes they teach or homeroom
@@ -2311,6 +2316,13 @@ app.get('/api/students', requireAuth, (req: AuthedRequest, res) => {
     const placeholders = Array.from(allowedClassIds).map(() => '?').join(',');
     sql += ` AND s.class_id IN (${placeholders})`;
     params.push(...Array.from(allowedClassIds));
+  } else if (req.user!.role === 'murid') {
+    if (!req.user!.studentId) {
+      res.json({ students: [] });
+      return;
+    }
+    sql += ` AND s.id = ?`;
+    params.push(req.user!.studentId);
   }
 
   sql += ` ORDER BY LOWER(s.full_name) ASC, c.id ASC`;
@@ -2323,6 +2335,16 @@ app.get('/api/students', requireAuth, (req: AuthedRequest, res) => {
       nisn: s.nisn,
       fullName: s.full_name,
       gender: s.gender,
+      birthPlace: s.birth_place || '',
+      birthDate: s.birth_date || '',
+      religion: s.religion || 'Kristen Protestan',
+      address: s.address || '',
+      fatherName: s.father_name || '',
+      motherName: s.mother_name || '',
+      guardianName: s.guardian_name || '',
+      parentPhone: s.parent_phone || '',
+      entryYear: s.entry_year || '2025',
+      studentStatus: (s.student_status || (s.is_active ? 'AKTIF' : 'ALUMNI')) as 'AKTIF' | 'PINDAH' | 'ALUMNI',
       classId: s.class_id,
       className: s.class_name,
       isActive: Boolean(s.is_active),
@@ -2336,6 +2358,19 @@ app.post('/api/students', requireAuth, requireRoles('admin'), (req: AuthedReques
   const nisn = String(req.body?.nisn || '').trim();
   const gender = req.body?.gender === 'P' ? 'P' : 'L';
   const classId = String(req.body?.classId || '').trim();
+  const birthPlace = String(req.body?.birthPlace || '').trim();
+  const birthDate = String(req.body?.birthDate || '').trim();
+  const religion = String(req.body?.religion || 'Kristen Protestan').trim();
+  const address = String(req.body?.address || '').trim();
+  const fatherName = String(req.body?.fatherName || '').trim();
+  const motherName = String(req.body?.motherName || '').trim();
+  const guardianName = String(req.body?.guardianName || '').trim();
+  const parentPhone = String(req.body?.parentPhone || '').trim();
+  const entryYear = String(req.body?.entryYear || '2025').trim();
+  const studentStatus = ['AKTIF', 'PINDAH', 'ALUMNI'].includes(String(req.body?.studentStatus || 'AKTIF'))
+    ? String(req.body?.studentStatus || 'AKTIF')
+    : 'AKTIF';
+  const isActive = studentStatus === 'AKTIF' ? 1 : 0;
 
   if (!fullName || !classId) {
     res.status(400).json({ error: 'Nama murid dan kelas wajib diisi.' });
@@ -2344,8 +2379,28 @@ app.post('/api/students', requireAuth, requireRoles('admin'), (req: AuthedReques
 
   const id = generateId('MRD');
   db.prepare(
-    `INSERT INTO students (id, nis, nisn, full_name, gender, class_id, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)`
-  ).run(id, nis, nisn, fullName, gender, classId);
+    `INSERT INTO students
+      (id, nis, nisn, full_name, gender, birth_place, birth_date, religion, address, father_name, mother_name, guardian_name, parent_phone, entry_year, student_status, class_id, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    nis,
+    nisn,
+    fullName,
+    gender,
+    birthPlace,
+    birthDate,
+    religion,
+    address,
+    fatherName,
+    motherName,
+    guardianName,
+    parentPhone,
+    entryYear,
+    studentStatus,
+    classId,
+    isActive
+  );
 
   logActivity(db, {
     user: req.user!,
@@ -2369,7 +2424,9 @@ app.post('/api/students/import', requireAuth, requireRoles('admin'), (req: Authe
   const errors: string[] = [];
 
   const insert = db.prepare(
-    `INSERT INTO students (id, nis, nisn, full_name, gender, class_id, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)`
+    `INSERT INTO students
+      (id, nis, nisn, full_name, gender, birth_place, birth_date, religion, address, father_name, mother_name, guardian_name, parent_phone, entry_year, student_status, class_id, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AKTIF', ?, 1)`
   );
   const checkDup = db.prepare(
     `SELECT 1 FROM students WHERE LOWER(full_name) = LOWER(?) AND class_id = ?`
@@ -2402,6 +2459,15 @@ app.post('/api/students/import', requireAuth, requireRoles('admin'), (req: Authe
         String(item.nisn || '').trim(),
         fullName,
         g,
+        String(item.birthPlace || '').trim(),
+        String(item.birthDate || '').trim(),
+        String(item.religion || 'Kristen Protestan').trim(),
+        String(item.address || '').trim(),
+        String(item.fatherName || '').trim(),
+        String(item.motherName || '').trim(),
+        String(item.guardianName || '').trim(),
+        String(item.parentPhone || '').trim(),
+        String(item.entryYear || '2025').trim(),
         classId
       );
       added++;
@@ -2419,6 +2485,56 @@ app.post('/api/students/import', requireAuth, requireRoles('admin'), (req: Authe
   res.json({ ok: true, added, errors });
 });
 
+app.post('/api/students/transfer', requireAuth, requireRoles('admin'), (req: AuthedRequest, res) => {
+  const studentIds = Array.isArray(req.body?.studentIds)
+    ? req.body.studentIds.map((s: any) => String(s)).filter(Boolean)
+    : [];
+  const targetClassId = req.body?.targetClassId ? String(req.body.targetClassId) : null;
+  const targetStatus = ['AKTIF', 'PINDAH', 'ALUMNI'].includes(String(req.body?.targetStatus || ''))
+    ? String(req.body.targetStatus)
+    : null;
+
+  if (studentIds.length === 0) {
+    res.status(400).json({ error: 'Pilih minimal satu murid terlebih dahulu.' });
+    return;
+  }
+  if (!targetClassId && !targetStatus) {
+    res.status(400).json({ error: 'Tentukan kelas tujuan atau status baru (Alumni/Pindah/Aktif).' });
+    return;
+  }
+
+  db.transaction(() => {
+    for (const sid of studentIds) {
+      if (targetClassId && targetStatus) {
+        db.prepare(
+          `UPDATE students SET class_id = ?, student_status = ?, is_active = ? WHERE id = ?`
+        ).run(targetClassId, targetStatus, targetStatus === 'AKTIF' ? 1 : 0, sid);
+      } else if (targetClassId) {
+        db.prepare(`UPDATE students SET class_id = ?, student_status = 'AKTIF', is_active = 1 WHERE id = ?`).run(
+          targetClassId,
+          sid
+        );
+      } else if (targetStatus) {
+        db.prepare(`UPDATE students SET student_status = ?, is_active = ? WHERE id = ?`).run(
+          targetStatus,
+          targetStatus === 'AKTIF' ? 1 : 0,
+          sid
+        );
+      }
+    }
+  })();
+
+  logActivity(db, {
+    user: req.user!,
+    action: targetStatus === 'ALUMNI' ? 'ARSIP_ALUMNI' : 'PINDAH_KELAS_MURID',
+    entityType: 'MURID',
+    detail: `Memperbarui ${studentIds.length} murid (${targetClassId ? `kelas ${targetClassId}` : ''}${targetStatus ? ` status ${targetStatus}` : ''})`,
+  });
+
+  realtime.broadcast('students:updated', { count: studentIds.length }, req.user);
+  res.json({ ok: true, updated: studentIds.length });
+});
+
 app.put('/api/students/:id', requireAuth, requireRoles('admin'), (req: AuthedRequest, res) => {
   const { id } = req.params;
   const cur = db.prepare(`SELECT * FROM students WHERE id = ?`).get(id) as any;
@@ -2431,12 +2547,54 @@ app.put('/api/students/:id', requireAuth, requireRoles('admin'), (req: AuthedReq
   const nisn = String(req.body?.nisn ?? cur.nisn).trim();
   const gender = req.body?.gender === 'P' ? 'P' : req.body?.gender === 'L' ? 'L' : cur.gender;
   const classId = String(req.body?.classId ?? cur.class_id).trim();
+  const birthPlace = String(req.body?.birthPlace ?? cur.birth_place ?? '').trim();
+  const birthDate = String(req.body?.birthDate ?? cur.birth_date ?? '').trim();
+  const religion = String(req.body?.religion ?? cur.religion ?? 'Kristen Protestan').trim();
+  const address = String(req.body?.address ?? cur.address ?? '').trim();
+  const fatherName = String(req.body?.fatherName ?? cur.father_name ?? '').trim();
+  const motherName = String(req.body?.motherName ?? cur.mother_name ?? '').trim();
+  const guardianName = String(req.body?.guardianName ?? cur.guardian_name ?? '').trim();
+  const parentPhone = String(req.body?.parentPhone ?? cur.parent_phone ?? '').trim();
+  const entryYear = String(req.body?.entryYear ?? cur.entry_year ?? '2025').trim();
+  const studentStatus = ['AKTIF', 'PINDAH', 'ALUMNI'].includes(String(req.body?.studentStatus || ''))
+    ? String(req.body.studentStatus)
+    : cur.student_status || (cur.is_active ? 'AKTIF' : 'ALUMNI');
   const isActive =
-    req.body?.isActive !== undefined ? (req.body.isActive ? 1 : 0) : cur.is_active;
+    req.body?.studentStatus !== undefined
+      ? studentStatus === 'AKTIF'
+        ? 1
+        : 0
+      : req.body?.isActive !== undefined
+        ? req.body.isActive
+          ? 1
+          : 0
+        : cur.is_active;
 
   db.prepare(
-    `UPDATE students SET nis = ?, nisn = ?, full_name = ?, gender = ?, class_id = ?, is_active = ? WHERE id = ?`
-  ).run(nis, nisn, fullName, gender, classId, isActive, id);
+    `UPDATE students
+     SET nis = ?, nisn = ?, full_name = ?, gender = ?, birth_place = ?, birth_date = ?,
+         religion = ?, address = ?, father_name = ?, mother_name = ?, guardian_name = ?,
+         parent_phone = ?, entry_year = ?, student_status = ?, class_id = ?, is_active = ?
+     WHERE id = ?`
+  ).run(
+    nis,
+    nisn,
+    fullName,
+    gender,
+    birthPlace,
+    birthDate,
+    religion,
+    address,
+    fatherName,
+    motherName,
+    guardianName,
+    parentPhone,
+    entryYear,
+    studentStatus,
+    classId,
+    isActive,
+    id
+  );
 
   logActivity(db, {
     user: req.user!,
@@ -2957,7 +3115,7 @@ app.post('/api/users/randomize-teacher-passwords', requireAuth, requireRoles('ad
       `SELECT u.id, u.username, u.full_name, u.role, t.position
        FROM users u
        LEFT JOIN teachers t ON t.id = u.teacher_id
-       WHERE u.role != 'admin' AND u.is_active = 1
+       WHERE u.role IN ('kepala_sekolah', 'guru', 'wali_kelas') AND u.is_active = 1
        ORDER BY LOWER(u.full_name) ASC`
     )
     .all() as any[];
@@ -3000,6 +3158,84 @@ app.post('/api/users/randomize-teacher-passwords', requireAuth, requireRoles('ad
   res.json({ ok: true, generated });
 });
 
+app.post('/api/users/generate-students', requireAuth, requireRoles('admin'), (req: AuthedRequest, res) => {
+  const students = db
+    .prepare(
+      `SELECT s.id, s.nis, s.nisn, s.full_name, c.name AS class_name
+       FROM students s
+       JOIN classes c ON c.id = s.class_id
+       WHERE s.is_active = 1 AND COALESCE(s.student_status, 'AKTIF') = 'AKTIF'
+       ORDER BY c.name ASC, LOWER(s.full_name) ASC`
+    )
+    .all() as Array<{ id: string; nis: string; nisn: string; full_name: string; class_name: string }>;
+
+  const existingByStudentId = new Set<string>(
+    (db.prepare(`SELECT student_id FROM users WHERE student_id IS NOT NULL`).all() as Array<{ student_id: string }>).map(
+      (r) => r.student_id
+    )
+  );
+  const existingUsernames = new Set<string>(
+    (db.prepare(`SELECT username FROM users`).all() as Array<{ username: string }>).map((r) => r.username.toLowerCase())
+  );
+
+  const insertUser = db.prepare(
+    `INSERT INTO users (id, username, password_hash, full_name, role, teacher_id, student_id, is_active, must_change_password, created_at)
+     VALUES (?, ?, ?, ?, 'murid', NULL, ?, 1, 0, ?)`
+  );
+
+  const generated: Array<{
+    fullName: string;
+    username: string;
+    initialPassword: string;
+    role: UserRole;
+    position: string;
+  }> = [];
+
+  const now = new Date().toISOString();
+  db.transaction(() => {
+    for (const st of students) {
+      if (existingByStudentId.has(st.id)) continue;
+      let base = (st.nisn || st.nis || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      if (!base) {
+        const slug = st.full_name
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, '')
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .join('.');
+        base = slug || 'murid';
+      }
+      let username = base;
+      let suffix = 2;
+      while (existingUsernames.has(username)) {
+        username = `${base}${suffix}`;
+        suffix++;
+      }
+      existingUsernames.add(username);
+
+      const initialPassword = generateInitialPassword();
+      insertUser.run(generateId('USR'), username, hashPassword(initialPassword), st.full_name, st.id, now);
+      generated.push({
+        fullName: st.full_name,
+        username,
+        initialPassword,
+        role: 'murid',
+        position: `Murid Kelas ${st.class_name}`,
+      });
+    }
+  })();
+
+  logActivity(db, {
+    user: req.user!,
+    action: 'GENERATE_AKUN_MURID',
+    entityType: 'USER',
+    detail: `Membuat ${generated.length} akun login murid untuk akses E-Rapor`,
+  });
+
+  res.json({ ok: true, generated });
+});
+
 app.put('/api/users/:id', requireAuth, requireRoles('admin'), (req: AuthedRequest, res) => {
   const { id } = req.params;
   const cur = db.prepare(`SELECT * FROM users WHERE id = ?`).get(id) as any;
@@ -3008,7 +3244,7 @@ app.put('/api/users/:id', requireAuth, requireRoles('admin'), (req: AuthedReques
     return;
   }
   const fullName = String(req.body?.fullName ?? cur.full_name).trim();
-  const role: UserRole = ['admin', 'kepala_sekolah', 'guru', 'wali_kelas'].includes(req.body?.role)
+  const role: UserRole = ['admin', 'kepala_sekolah', 'guru', 'wali_kelas', 'murid'].includes(req.body?.role)
     ? req.body.role
     : cur.role;
   const isActive =
@@ -4203,6 +4439,25 @@ function buildStudentRaporPayload(
     )
     .get(student.id, student.class_id, semesterId, academicYearId) as any;
 
+  const extraRows = db
+    .prepare(
+      `SELECT * FROM student_extracurriculars
+       WHERE student_id = ? AND class_id = ? AND semester_id = ? AND academic_year_id = ?
+       ORDER BY created_at ASC`
+    )
+    .all(student.id, student.class_id, semesterId, academicYearId) as any[];
+
+  const achievementRows = db
+    .prepare(
+      `SELECT * FROM student_achievements
+       WHERE student_id = ? AND class_id = ? AND semester_id = ? AND academic_year_id = ?
+       ORDER BY created_at ASC`
+    )
+    .all(student.id, student.class_id, semesterId, academicYearId) as any[];
+
+  const allGradesComplete =
+    subjectItems.length > 0 && subjectItems.every((s) => s.finalScore !== null);
+
   return {
     school: settings,
     semester: leger.semester,
@@ -4214,6 +4469,16 @@ function buildStudentRaporPayload(
       nisn: student.nisn,
       fullName: student.full_name,
       gender: student.gender,
+      birthPlace: student.birth_place || '',
+      birthDate: student.birth_date || '',
+      religion: student.religion || 'Kristen Protestan',
+      address: student.address || '',
+      fatherName: student.father_name || '',
+      motherName: student.mother_name || '',
+      guardianName: student.guardian_name || '',
+      parentPhone: student.parent_phone || '',
+      entryYear: student.entry_year || '2025',
+      studentStatus: student.student_status || 'AKTIF',
       classId: student.class_id,
       className: student.class_name,
     },
@@ -4223,8 +4488,12 @@ function buildStudentRaporPayload(
       rank: legerStudent?.rank ?? null,
       totalStudents: leger.rows.length,
       rankingStatus: legerStudent?.rankingStatus ?? 'BELUM DAPAT DIPERINGKATKAN',
+      allGradesComplete,
       allDescriptionsApproved:
         subjectItems.length > 0 && subjectItems.every((s) => s.isApproved),
+      principalApproved: Boolean(noteRow?.principal_approved),
+      principalApprovedAt: noteRow?.principal_approved_at || null,
+      principalApprovedBy: noteRow?.principal_approved_by || null,
     },
     homeroomNote: noteRow
       ? {
@@ -4232,15 +4501,72 @@ function buildStudentRaporPayload(
           attendanceSick: noteRow.attendance_sick,
           attendancePermit: noteRow.attendance_permit,
           attendanceAbsent: noteRow.attendance_absent,
+          promotionDecision: noteRow.promotion_decision || '',
+          principalApproved: Boolean(noteRow.principal_approved),
+          principalApprovedAt: noteRow.principal_approved_at || null,
+          principalApprovedBy: noteRow.principal_approved_by || null,
         }
       : {
           note: '',
           attendanceSick: 0,
           attendancePermit: 0,
           attendanceAbsent: 0,
+          promotionDecision: '',
+          principalApproved: false,
+          principalApprovedAt: null,
+          principalApprovedBy: null,
         },
+    extracurriculars: extraRows.map((e) => ({
+      id: e.id,
+      studentId: e.student_id,
+      classId: e.class_id,
+      semesterId: e.semester_id,
+      academicYearId: e.academic_year_id,
+      activityName: e.activity_name,
+      coachName: e.coach_name,
+      grade: e.grade,
+      description: e.description,
+    })),
+    achievements: achievementRows.map((a) => ({
+      id: a.id,
+      studentId: a.student_id,
+      classId: a.class_id,
+      semesterId: a.semester_id,
+      academicYearId: a.academic_year_id,
+      category: a.category,
+      title: a.title,
+      level: a.level,
+      description: a.description,
+    })),
   };
 }
+
+// Student self-service E-Rapor endpoint
+app.get('/api/student/my-rapor', requireAuth, requireRoles('murid'), (req: AuthedRequest, res) => {
+  const studentId = req.user!.studentId;
+  if (!studentId) {
+    res.status(404).json({ error: 'Akun murid belum terhubung dengan data identitas murid.' });
+    return;
+  }
+  const settings = getSchoolSettings(db);
+  const semesterId = String(req.query.semesterId || settings.activeSemesterId);
+  const academicYearId = String(req.query.academicYearId || settings.activeAcademicYearId);
+
+  const student = db
+    .prepare(
+      `SELECT s.*, c.name AS class_name, c.grade_level, c.track
+       FROM students s JOIN classes c ON c.id = s.class_id WHERE s.id = ?`
+    )
+    .get(studentId) as any;
+
+  if (!student) {
+    res.status(404).json({ error: 'Data murid tidak ditemukan.' });
+    return;
+  }
+
+  const leger = buildLegerForClass(db, student.class_id, semesterId, academicYearId);
+  res.json(buildStudentRaporPayload(student, leger, settings, semesterId, academicYearId));
+});
 
 // Combined class report cards endpoint (all students sorted A-Z for single-PDF print)
 app.get('/api/rapor/class/:classId', requireAuth, (req: AuthedRequest, res) => {
@@ -4301,7 +4627,7 @@ app.get('/api/rapor/:studentId', requireAuth, (req: AuthedRequest, res) => {
     return;
   }
 
-  // Allow admin, kepala_sekolah, homeroom teacher of class, or subject teacher of that class
+  const isOwnStudent = req.user!.role === 'murid' && req.user!.studentId === studentId;
   const isHomeroomOrAdmin = canAccessClassOverview(req.user!, student.class_id, academicYearId);
   const teachesClass =
     req.user!.teacherId &&
@@ -4313,7 +4639,7 @@ app.get('/api/rapor/:studentId', requireAuth, (req: AuthedRequest, res) => {
         .get(req.user!.teacherId, student.class_id, academicYearId)
     );
 
-  if (!isHomeroomOrAdmin && !teachesClass) {
+  if (!isOwnStudent && !isHomeroomOrAdmin && !teachesClass) {
     res.status(403).json({ error: 'Anda tidak memiliki izin mengakses rapor murid ini.' });
     return;
   }
@@ -4328,6 +4654,7 @@ app.put('/api/homeroom-notes', requireAuth, (req: AuthedRequest, res) => {
   const classId = String(req.body?.classId || '');
   const semesterId = String(req.body?.semesterId || settings.activeSemesterId);
   const academicYearId = String(req.body?.academicYearId || settings.activeAcademicYearId);
+  const promotionDecision = String(req.body?.promotionDecision || '').trim();
 
   if (req.user!.role !== 'admin' && req.user!.homeroomClassId !== classId) {
     res.status(403).json({ error: 'Hanya wali kelas atau administrator yang dapat mengubah catatan wali kelas.' });
@@ -4336,14 +4663,15 @@ app.put('/api/homeroom-notes', requireAuth, (req: AuthedRequest, res) => {
 
   db.prepare(
     `INSERT INTO homeroom_notes
-      (id, student_id, class_id, semester_id, academic_year_id, note, attendance_sick, attendance_permit, attendance_absent)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, student_id, class_id, semester_id, academic_year_id, note, attendance_sick, attendance_permit, attendance_absent, promotion_decision)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(student_id, class_id, semester_id, academic_year_id)
      DO UPDATE SET
        note = excluded.note,
        attendance_sick = excluded.attendance_sick,
        attendance_permit = excluded.attendance_permit,
-       attendance_absent = excluded.attendance_absent`
+       attendance_absent = excluded.attendance_absent,
+       promotion_decision = excluded.promotion_decision`
   ).run(
     generateId('NOTE'),
     studentId,
@@ -4353,10 +4681,161 @@ app.put('/api/homeroom-notes', requireAuth, (req: AuthedRequest, res) => {
     String(req.body?.note || '').trim(),
     Math.max(0, Number(req.body?.attendanceSick || 0)),
     Math.max(0, Number(req.body?.attendancePermit || 0)),
-    Math.max(0, Number(req.body?.attendanceAbsent || 0))
+    Math.max(0, Number(req.body?.attendanceAbsent || 0)),
+    promotionDecision
   );
 
   res.json({ ok: true });
+});
+
+// Extracurriculars CRUD (Wali Kelas & Admin)
+app.post('/api/extracurriculars', requireAuth, (req: AuthedRequest, res) => {
+  const settings = getSchoolSettings(db);
+  const studentId = String(req.body?.studentId || '').trim();
+  const classId = String(req.body?.classId || '').trim();
+  const semesterId = String(req.body?.semesterId || settings.activeSemesterId);
+  const academicYearId = String(req.body?.academicYearId || settings.activeAcademicYearId);
+  const activityName = String(req.body?.activityName || '').trim();
+  const coachName = String(req.body?.coachName || '').trim();
+  const grade = String(req.body?.grade || 'Baik').trim();
+  const description = String(req.body?.description || '').trim();
+
+  if (req.user!.role !== 'admin' && req.user!.homeroomClassId !== classId) {
+    res.status(403).json({ error: 'Hanya wali kelas atau administrator yang dapat mengelola ekstrakurikuler.' });
+    return;
+  }
+  if (!studentId || !classId || !activityName) {
+    res.status(400).json({ error: 'Murid, kelas, dan nama kegiatan ekstrakurikuler wajib diisi.' });
+    return;
+  }
+
+  const id = generateId('EKS');
+  db.prepare(
+    `INSERT INTO student_extracurriculars
+      (id, student_id, class_id, semester_id, academic_year_id, activity_name, coach_name, grade, description, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, studentId, classId, semesterId, academicYearId, activityName, coachName, grade, description, new Date().toISOString());
+
+  res.json({ ok: true, id });
+});
+
+app.delete('/api/extracurriculars/:id', requireAuth, (req: AuthedRequest, res) => {
+  const cur = db.prepare(`SELECT class_id FROM student_extracurriculars WHERE id = ?`).get(req.params.id) as any;
+  if (!cur) {
+    res.status(404).json({ error: 'Data ekstrakurikuler tidak ditemukan.' });
+    return;
+  }
+  if (req.user!.role !== 'admin' && req.user!.homeroomClassId !== cur.class_id) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin menghapus data ekstrakurikuler ini.' });
+    return;
+  }
+  db.prepare(`DELETE FROM student_extracurriculars WHERE id = ?`).run(req.params.id);
+  res.json({ ok: true });
+});
+
+// Achievements CRUD (Wali Kelas & Admin)
+app.post('/api/achievements', requireAuth, (req: AuthedRequest, res) => {
+  const settings = getSchoolSettings(db);
+  const studentId = String(req.body?.studentId || '').trim();
+  const classId = String(req.body?.classId || '').trim();
+  const semesterId = String(req.body?.semesterId || settings.activeSemesterId);
+  const academicYearId = String(req.body?.academicYearId || settings.activeAcademicYearId);
+  const category = req.body?.category === 'NON_AKADEMIK' ? 'NON_AKADEMIK' : 'AKADEMIK';
+  const title = String(req.body?.title || '').trim();
+  const level = String(req.body?.level || 'Sekolah').trim();
+  const description = String(req.body?.description || '').trim();
+
+  if (req.user!.role !== 'admin' && req.user!.homeroomClassId !== classId) {
+    res.status(403).json({ error: 'Hanya wali kelas atau administrator yang dapat mengelola prestasi murid.' });
+    return;
+  }
+  if (!studentId || !classId || !title) {
+    res.status(400).json({ error: 'Murid, kelas, dan judul prestasi wajib diisi.' });
+    return;
+  }
+
+  const id = generateId('PRS');
+  db.prepare(
+    `INSERT INTO student_achievements
+      (id, student_id, class_id, semester_id, academic_year_id, category, title, level, description, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, studentId, classId, semesterId, academicYearId, category, title, level, description, new Date().toISOString());
+
+  res.json({ ok: true, id });
+});
+
+app.delete('/api/achievements/:id', requireAuth, (req: AuthedRequest, res) => {
+  const cur = db.prepare(`SELECT class_id FROM student_achievements WHERE id = ?`).get(req.params.id) as any;
+  if (!cur) {
+    res.status(404).json({ error: 'Data prestasi tidak ditemukan.' });
+    return;
+  }
+  if (req.user!.role !== 'admin' && req.user!.homeroomClassId !== cur.class_id) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin menghapus data prestasi ini.' });
+    return;
+  }
+  db.prepare(`DELETE FROM student_achievements WHERE id = ?`).run(req.params.id);
+  res.json({ ok: true });
+});
+
+// Principal & Admin Report Card Approval / Endorsement (Pengesahan Rapor)
+app.post('/api/rapor/approve', requireAuth, requireRoles('admin', 'kepala_sekolah'), (req: AuthedRequest, res) => {
+  const settings = getSchoolSettings(db);
+  const classId = String(req.body?.classId || '').trim();
+  const studentId = req.body?.studentId ? String(req.body.studentId).trim() : null;
+  const semesterId = String(req.body?.semesterId || settings.activeSemesterId);
+  const academicYearId = String(req.body?.academicYearId || settings.activeAcademicYearId);
+  const approved = req.body?.approved !== false ? 1 : 0;
+
+  if (!classId) {
+    res.status(400).json({ error: 'ID kelas wajib diisi.' });
+    return;
+  }
+
+  const targetIds = studentId
+    ? [studentId]
+    : (
+        db
+          .prepare(`SELECT id FROM students WHERE class_id = ? AND is_active = 1`)
+          .all(classId) as Array<{ id: string }>
+      ).map((r) => r.id);
+
+  const now = new Date().toISOString();
+  const upsertApproval = db.prepare(
+    `INSERT INTO homeroom_notes
+      (id, student_id, class_id, semester_id, academic_year_id, note, attendance_sick, attendance_permit, attendance_absent, promotion_decision, principal_approved, principal_approved_at, principal_approved_by)
+     VALUES (?, ?, ?, ?, ?, '', 0, 0, 0, '', ?, ?, ?)
+     ON CONFLICT(student_id, class_id, semester_id, academic_year_id)
+     DO UPDATE SET
+       principal_approved = excluded.principal_approved,
+       principal_approved_at = excluded.principal_approved_at,
+       principal_approved_by = excluded.principal_approved_by`
+  );
+
+  db.transaction(() => {
+    for (const sid of targetIds) {
+      upsertApproval.run(
+        generateId('NOTE'),
+        sid,
+        classId,
+        semesterId,
+        academicYearId,
+        approved,
+        approved ? now : null,
+        approved ? req.user!.fullName : null
+      );
+    }
+  })();
+
+  logActivity(db, {
+    user: req.user!,
+    action: approved ? 'PENGESAHAN_RAPOR' : 'BATAL_PENGESAHAN_RAPOR',
+    entityType: 'RAPOR',
+    entityId: studentId || classId,
+    detail: `${approved ? 'Mengesahkan' : 'Membatalkan pengesahan'} rapor untuk ${targetIds.length} murid pada kelas ${classId}`,
+  });
+
+  res.json({ ok: true, count: targetIds.length, approved: Boolean(approved) });
 });
 
 // ==================== GOOGLE SHEETS SYNC PAYLOAD & METADATA ====================

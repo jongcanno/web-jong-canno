@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'kepala_sekolah' | 'guru' | 'wali_kelas';
+export type UserRole = 'admin' | 'kepala_sekolah' | 'guru' | 'wali_kelas' | 'murid';
 
 export type GradeStatus =
   | 'BELUM DIINPUT'
@@ -67,12 +67,24 @@ export interface Teacher {
   username?: string | null;
 }
 
+export type StudentStatus = 'AKTIF' | 'PINDAH' | 'ALUMNI';
+
 export interface Student {
   id: string;
   nis: string;
   nisn: string;
   fullName: string;
   gender: 'L' | 'P';
+  birthPlace?: string;
+  birthDate?: string;
+  religion?: string;
+  address?: string;
+  fatherName?: string;
+  motherName?: string;
+  guardianName?: string;
+  parentPhone?: string;
+  entryYear?: string;
+  studentStatus?: StudentStatus;
   classId: string;
   className?: string;
   isActive: boolean;
@@ -114,6 +126,7 @@ export interface UserAccount {
   fullName: string;
   role: UserRole;
   teacherId: string | null;
+  studentId?: string | null;
   isActive: boolean;
   mustChangePassword: boolean;
   createdAt: string;
@@ -131,6 +144,7 @@ export interface AuthUser {
   fullName: string;
   role: UserRole;
   teacherId: string | null;
+  studentId?: string | null;
   mustChangePassword: boolean;
   homeroomClassId: string | null;
   homeroomClassName: string | null;
@@ -260,6 +274,34 @@ export interface HomeroomNote {
   attendanceSick: number;
   attendancePermit: number;
   attendanceAbsent: number;
+  promotionDecision?: string;
+  principalApproved?: boolean;
+  principalApprovedAt?: string | null;
+  principalApprovedBy?: string | null;
+}
+
+export interface StudentExtracurricular {
+  id: string;
+  studentId: string;
+  classId: string;
+  semesterId: string;
+  academicYearId: string;
+  activityName: string;
+  coachName: string;
+  grade: string;
+  description: string;
+}
+
+export interface StudentAchievement {
+  id: string;
+  studentId: string;
+  classId: string;
+  semesterId: string;
+  academicYearId: string;
+  category: 'AKADEMIK' | 'NON_AKADEMIK';
+  title: string;
+  level: string;
+  description: string;
 }
 
 export interface LegerStudentRow {

@@ -88,7 +88,7 @@ export interface AuthedRequest extends Request {
 export function hydrateAuthUser(db: Database.Database, userId: string): AuthUser | null {
   const row = db
     .prepare(
-      `SELECT id, username, full_name, role, teacher_id, is_active, must_change_password
+      `SELECT id, username, full_name, role, teacher_id, student_id, is_active, must_change_password
        FROM users WHERE id = ?`
     )
     .get(userId) as
@@ -98,6 +98,7 @@ export function hydrateAuthUser(db: Database.Database, userId: string): AuthUser
         full_name: string;
         role: UserRole;
         teacher_id: string | null;
+        student_id: string | null;
         is_active: number;
         must_change_password: number;
       }
@@ -172,6 +173,7 @@ export function hydrateAuthUser(db: Database.Database, userId: string): AuthUser
     fullName: row.full_name,
     role: row.role,
     teacherId: row.teacher_id,
+    studentId: row.student_id,
     mustChangePassword: Boolean(row.must_change_password),
     homeroomClassId,
     homeroomClassName,
