@@ -1,0 +1,454 @@
+{
+  "entities": {
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted admin role assignment record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assignedByUid": {
+          "type": "string",
+          "description": "UID of the administrator who granted this role.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "assignedByUid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private Firebase user profile isolated to the owner and administrators.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the signed-in user.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address (PII).",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "teacher", "admin"],
+          "description": "Application access role."
+        },
+        "schoolRole": {
+          "type": "string",
+          "description": "Linked SIAKAD institutional role label.",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "schoolRole", "createdAt", "updatedAt"]
+    },
+    "SchoolCloudSettings": {
+      "title": "SchoolCloudSettings",
+      "description": "Synced school identity and active academic period metadata stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the user who created the cloud settings record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Official school name.",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "address": {
+          "type": "string",
+          "description": "School street address.",
+          "maxLength": 240
+        },
+        "location": {
+          "type": "string",
+          "description": "District and regency location.",
+          "maxLength": 160
+        },
+        "principalName": {
+          "type": "string",
+          "description": "Principal full name.",
+          "maxLength": 140
+        },
+        "documentCity": {
+          "type": "string",
+          "description": "City printed on official reports.",
+          "maxLength": 80
+        },
+        "activeYearName": {
+          "type": "string",
+          "description": "Active academic year label.",
+          "maxLength": 40
+        },
+        "activeSemesterName": {
+          "type": "string",
+          "description": "Active semester label.",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "schoolName",
+        "address",
+        "location",
+        "principalName",
+        "documentCity",
+        "activeYearName",
+        "activeSemesterName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudJournal": {
+      "title": "CloudJournal",
+      "description": "Synced daily teaching journal and class attendance summary record.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the record owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "journalDate": {
+          "type": "string",
+          "description": "Teaching date in YYYY-MM-DD format.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "className": {
+          "type": "string",
+          "description": "Classroom label.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "subjectName": {
+          "type": "string",
+          "description": "Subject name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "teacherName": {
+          "type": "string",
+          "description": "Subject teacher name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "topic": {
+          "type": "string",
+          "description": "Lesson topic covered.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "activities": {
+          "type": "string",
+          "description": "Learning activities description.",
+          "maxLength": 1000
+        },
+        "presentCount": {
+          "type": "number",
+          "description": "Number of students present."
+        },
+        "sickCount": {
+          "type": "number",
+          "description": "Number of students sick."
+        },
+        "permitCount": {
+          "type": "number",
+          "description": "Number of students excused with permission."
+        },
+        "absentCount": {
+          "type": "number",
+          "description": "Number of students absent without notice."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Additional classroom notes.",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "verified"],
+          "description": "Verification status of the journal entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "journalDate",
+        "className",
+        "subjectName",
+        "teacherName",
+        "topic",
+        "activities",
+        "presentCount",
+        "sickCount",
+        "permitCount",
+        "absentCount",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudGradeSummary": {
+      "title": "CloudGradeSummary",
+      "description": "Per-class and per-subject grading completion and performance summary synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the record owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "academicYearName": {
+          "type": "string",
+          "description": "Academic year name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "semesterName": {
+          "type": "string",
+          "description": "Semester name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "className": {
+          "type": "string",
+          "description": "Classroom label.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "subjectName": {
+          "type": "string",
+          "description": "Subject name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "teacherName": {
+          "type": "string",
+          "description": "Assigned teacher name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "studentCount": {
+          "type": "number",
+          "description": "Total students in the class."
+        },
+        "gradedCount": {
+          "type": "number",
+          "description": "Number of students with completed grades."
+        },
+        "completionPct": {
+          "type": "number",
+          "description": "Grading completion percentage (0-100)."
+        },
+        "averageScore": {
+          "type": "number",
+          "description": "Average final score (0-100)."
+        },
+        "passingPct": {
+          "type": "number",
+          "description": "Percentage of students meeting KKTP (0-100)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "academicYearName",
+        "semesterName",
+        "className",
+        "subjectName",
+        "teacherName",
+        "studentCount",
+        "gradedCount",
+        "completionPct",
+        "averageScore",
+        "passingPct",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudBackup": {
+      "title": "CloudBackup",
+      "description": "Cloud synchronization snapshot metadata for cross-device tracking.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who created the snapshot.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "yearName": {
+          "type": "string",
+          "description": "Academic year captured in this snapshot.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "semesterName": {
+          "type": "string",
+          "description": "Semester captured in this snapshot.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "studentCount": {
+          "type": "number",
+          "description": "Total active students at snapshot time."
+        },
+        "teacherCount": {
+          "type": "number",
+          "description": "Total active teachers at snapshot time."
+        },
+        "classCount": {
+          "type": "number",
+          "description": "Total active classes at snapshot time."
+        },
+        "subjectCount": {
+          "type": "number",
+          "description": "Total active subjects at snapshot time."
+        },
+        "journalCount": {
+          "type": "number",
+          "description": "Number of journals synced in this snapshot."
+        },
+        "gradeSummaryCount": {
+          "type": "number",
+          "description": "Number of grade summaries synced in this snapshot."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Operator snapshot notes.",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"],
+          "description": "Snapshot lifecycle state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "yearName",
+        "semesterName",
+        "studentCount",
+        "teacherCount",
+        "classCount",
+        "subjectCount",
+        "journalCount",
+        "gradeSummaryCount",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Trusted administrator UID registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated to the owner or administrators."
+    },
+    "/school_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolCloudSettings" },
+      "description": "Synced school identity and active academic period configuration."
+    },
+    "/cloud_journals/{journalId}": {
+      "schema": { "$ref": "#/entities/CloudJournal" },
+      "description": "Synced daily teaching journals with attendance counts."
+    },
+    "/cloud_grades_summary/{summaryId}": {
+      "schema": { "$ref": "#/entities/CloudGradeSummary" },
+      "description": "Synced per-class and per-subject grading progress summaries."
+    },
+    "/cloud_backups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudBackup" },
+      "description": "Cloud synchronization snapshot metadata."
+    }
+  }
+}

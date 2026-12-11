@@ -1,0 +1,375 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'luckycanno2810@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // ===============================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ===============================================================
+
+    function isValidAdminRegistry(data, adminUid) {
+      return data.keys().hasAll(['uid', 'assignedByUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'assignedByUid', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == adminUid
+        && isValidId(data.assignedByUid)
+        && data.assignedByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'schoolRole', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'schoolRole', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && isBoundedString(data.displayName, 1, 120)
+        && isBoundedString(data.email, 3, 160)
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.role in ['user', 'teacher', 'admin']
+        && isBoundedString(data.schoolRole, 0, 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolCloudSettings(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'schoolName', 'address', 'location', 'principalName',
+          'documentCity', 'activeYearName', 'activeSemesterName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'schoolName', 'address', 'location', 'principalName',
+          'documentCity', 'activeYearName', 'activeSemesterName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isBoundedString(data.schoolName, 2, 140)
+        && isBoundedString(data.address, 0, 240)
+        && isBoundedString(data.location, 0, 160)
+        && isBoundedString(data.principalName, 0, 140)
+        && isBoundedString(data.documentCity, 0, 80)
+        && isBoundedString(data.activeYearName, 0, 40)
+        && isBoundedString(data.activeSemesterName, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudJournal(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'journalDate', 'className', 'subjectName', 'teacherName',
+          'topic', 'activities', 'presentCount', 'sickCount', 'permitCount',
+          'absentCount', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'journalDate', 'className', 'subjectName', 'teacherName',
+          'topic', 'activities', 'presentCount', 'sickCount', 'permitCount',
+          'absentCount', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isBoundedString(data.journalDate, 10, 10)
+        && data.journalDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isBoundedString(data.className, 1, 60)
+        && isBoundedString(data.subjectName, 1, 120)
+        && isBoundedString(data.teacherName, 1, 120)
+        && isBoundedString(data.topic, 1, 300)
+        && isBoundedString(data.activities, 0, 1000)
+        && isBoundedNumber(data.presentCount, 0, 100)
+        && isBoundedNumber(data.sickCount, 0, 100)
+        && isBoundedNumber(data.permitCount, 0, 100)
+        && isBoundedNumber(data.absentCount, 0, 100)
+        && isBoundedString(data.notes, 0, 500)
+        && data.status in ['draft', 'verified']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudGradeSummary(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'academicYearName', 'semesterName', 'className', 'subjectName',
+          'teacherName', 'studentCount', 'gradedCount', 'completionPct',
+          'averageScore', 'passingPct', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'academicYearName', 'semesterName', 'className', 'subjectName',
+          'teacherName', 'studentCount', 'gradedCount', 'completionPct',
+          'averageScore', 'passingPct', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isBoundedString(data.academicYearName, 1, 40)
+        && isBoundedString(data.semesterName, 1, 40)
+        && isBoundedString(data.className, 1, 60)
+        && isBoundedString(data.subjectName, 1, 120)
+        && isBoundedString(data.teacherName, 1, 120)
+        && isBoundedNumber(data.studentCount, 0, 200)
+        && isBoundedNumber(data.gradedCount, 0, 200)
+        && isBoundedNumber(data.completionPct, 0, 100)
+        && isBoundedNumber(data.averageScore, 0, 100)
+        && isBoundedNumber(data.passingPct, 0, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudBackup(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'yearName', 'semesterName', 'studentCount', 'teacherCount',
+          'classCount', 'subjectCount', 'journalCount', 'gradeSummaryCount',
+          'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'yearName', 'semesterName', 'studentCount', 'teacherCount',
+          'classCount', 'subjectCount', 'journalCount', 'gradeSummaryCount',
+          'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isBoundedString(data.yearName, 1, 40)
+        && isBoundedString(data.semesterName, 1, 40)
+        && isBoundedNumber(data.studentCount, 0, 5000)
+        && isBoundedNumber(data.teacherCount, 0, 500)
+        && isBoundedNumber(data.classCount, 0, 200)
+        && isBoundedNumber(data.subjectCount, 0, 200)
+        && isBoundedNumber(data.journalCount, 0, 10000)
+        && isBoundedNumber(data.gradeSummaryCount, 0, 10000)
+        && isBoundedString(data.notes, 0, 500)
+        && data.status in ['active', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(adminUid)
+        && isValidAdminRegistry(incoming(), adminUid)
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(adminUid) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().email == request.auth.token.email && (incoming().role == 'user' || isBootstrappedAdmin()))
+          || isAdmin()
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'schoolRole', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(userId) && isAdmin();
+    }
+
+    match /school_settings/{settingId} {
+      allow get: if isSignedIn()
+        && isValidId(settingId)
+        && (
+          isAdmin()
+          || settingId == request.auth.uid
+          || (resource != null && existing().ownerUid == request.auth.uid)
+        );
+      allow list: if isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
+        && isValidSchoolCloudSettings(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(settingId)
+        && isValidSchoolCloudSettings(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'schoolName', 'address', 'location', 'principalName',
+              'documentCity', 'activeYearName', 'activeSemesterName', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(settingId)
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /cloud_journals/{journalId} {
+      allow get: if isSignedIn()
+        && isValidId(journalId)
+        && (isAdmin() || (resource != null && existing().ownerUid == request.auth.uid));
+      allow list: if isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(journalId)
+        && isValidCloudJournal(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(journalId)
+        && isValidCloudJournal(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().status != 'verified'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'topic', 'activities', 'presentCount', 'sickCount',
+              'permitCount', 'absentCount', 'notes', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(journalId)
+        && (
+          isAdmin()
+          || (existing().ownerUid == request.auth.uid && existing().status != 'verified')
+        );
+    }
+
+    match /cloud_grades_summary/{summaryId} {
+      allow get: if isSignedIn()
+        && isValidId(summaryId)
+        && (isAdmin() || (resource != null && existing().ownerUid == request.auth.uid));
+      allow list: if isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(summaryId)
+        && isValidCloudGradeSummary(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(summaryId)
+        && isValidCloudGradeSummary(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'academicYearName', 'semesterName', 'className', 'subjectName',
+              'teacherName', 'studentCount', 'gradedCount', 'completionPct',
+              'averageScore', 'passingPct', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(summaryId)
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /cloud_backups/{backupId} {
+      allow get: if isSignedIn()
+        && isValidId(backupId)
+        && (isAdmin() || (resource != null && existing().ownerUid == request.auth.uid));
+      allow list: if isSignedIn()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(backupId)
+        && isValidCloudBackup(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(backupId)
+        && isValidCloudBackup(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().status != 'archived'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(backupId)
+        && (
+          isAdmin()
+          || (existing().ownerUid == request.auth.uid && existing().status != 'archived')
+        );
+    }
+  }
+}
